@@ -1,0 +1,8 @@
+chain_index: 4663
+scan_interval_minutes: 5
+hot_token_limit: 30
+top_trader_limit: 100
+min_profitable_tokens: 3
+rescan_delays_minutes:
+  - 30
+  - 120
