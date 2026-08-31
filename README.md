@@ -1,4 +1,4 @@
-# Robinhood Chain Profitable Wallet Scanner V1 / V1.1
+# Robinhood Chain Profitable Wallet Scanner V1 / V1.1 / V1.2
 
 一个极简、只读的 Robinhood Chain 热门 Token 盈利钱包交叉筛选器。它每轮读取热门榜 Top 30，为新 Token 读取按 realized PNL 排序的 Top 100 地址，并在首次发现后的 30 分钟和 120 分钟各复查一次。不同 Token 中重复盈利的钱包按以下顺序排序：
 
@@ -9,6 +9,8 @@
 V1 没有前端、交易、签名、私钥、Telegram、机器人过滤、复杂评分、数据库或第三方数据源。
 
 V1.1 在不重新扫描热门 Token 的前提下，只读取现有 `profitable_tokens >= 3` 候选，通过 OKX Address Analysis API 补充 7 天画像并进行简单分层。
+
+V1.2 只读取 V1.1 排名前 10 的钱包，通过最近 DEX BUY/SELL 记录判断买入规模和基础可跟性；它不会扩大到其余候选。
 
 ## OKX 官方接口
 
@@ -89,7 +91,13 @@ python main.py --watch
 python v1_1.py
 ```
 
-按 `Ctrl+C` 安全停止。程序只调用两个 GET 接口，不包含任何签名交易、授权、swap 或广播代码。
+在 V1.1 成功生成画像后，只分析其 Top 10：
+
+```powershell
+python v1_2.py
+```
+
+按 `Ctrl+C` 安全停止。所有版本都只调用只读 GET 接口，不包含任何签名交易、授权、swap、广播或自动跟单代码。
 
 `--once` 会处理本轮新 Token，也会补做已经到期但尚未成功的 30/120 分钟复查。要准时完成延迟复查，请保持 `--watch` 运行，或每 5 分钟外部调用一次 `--once`。若程序停机太久，导致同一 Token 的多个窗口已经同时过期，V1 只请求最新窗口并把较早窗口记录为 `MISSED`；它不会用背靠背请求伪装两个不同时间的快照。
 
@@ -102,6 +110,9 @@ python v1_1.py
 - `data/v1_1_profiles.json`：V1.1 的规范化钱包画像、接口状态和错误记录。
 - `reports/v1_1_wallets.csv`：全部 V1.1 候选，按 tier、热门币命中数、7D 胜率、仓位匹配和 7D PNL 排序。
 - `reports/v1_1_top20.md`：V1.1 前 20。
+- `data/v1_2_transactions.json`：V1.1 Top 10 的近期 BUY/SELL、请求状态和保守识别出的完整买卖闭环。
+- `reports/v1_2_top10.csv`：Top 10 的买入规模、持仓节奏、可跟性和最终研究建议。
+- `reports/v1_2_top10.md`：同一 Top 10 的逐钱包摘要和简短原因。
 
 若当前没有钱包在至少 3 个热门 Token 中重复出现，CSV 仍会包含表头，Markdown 会明确写出空结果；工具不会注入样例数据。
 
@@ -123,6 +134,18 @@ V1.1 只新增以下只读 GET：
 
 V1.1 不修改 `reports/top100_wallets.csv` 或 `reports/latest.md`。字段缺失时保留为空，不使用第三方数据源补齐。
 `buyTxVolume` / `sellTxVolume` 的官方字段说明没有明确币种，因此 V1.1 不把它们猜测为 USD，`7d_buy_volume_usd` / `7d_sell_volume_usd` 保持为空。
+
+V1.2 只新增一个只读 GET：
+
+- `/api/v6/dex/market/portfolio/dex-history`（显式 `type=1,2`，30 天窗口，每页最多 100 条；仅在不足 50 笔有效 BUY 时翻页）
+
+官方文档：https://web3.okx.com/onchainos/dev-docs/market/market-portfolio-dex-history
+
+V1.2 直接使用该接口的 `valueUsd` 计算最近买入金额。官方响应不包含 `txHash`，所以保存为 `null`，不会换用未正式声明支持 Robinhood 的接口补齐。持仓时间不做 FIFO/LIFO：只认同一 Token 的单次 BUY 后、下一次 BUY 前，SELL 总 token 数量与 BUY 数量误差不超过 5% 的完整闭环。可靠闭环少于 3 个时，`median_holding_time`、`average_holding_time` 和 `very_fast_exit_ratio` 保持为空，`followability=UNKNOWN`。CSV 中持仓时间单位为分钟，快速退出比例为 0 到 1。
+
+V1.2 不会修改任何 V1 或 V1.1 数据和报告；它只创建上述三个 V1.2 文件。
+
+可跟性和建议只有离散规则 `A/B/C/D/UNKNOWN` 与 `STRONG_FOLLOW/FOLLOW/WATCH/AVOID`，没有综合分数。报告仅供研究，不会触发交易。
 
 OKX Market API 当前有免费月额度；超额时可能返回 HTTP 402。工具会记录 `PAYMENT_REQUIRED` 并停止，不会执行 x402 支付或任何钱包签名。401、402、429 和明确的 unsupported-chain 响应分别记录为 `AUTH_REQUIRED`、`PAYMENT_REQUIRED`、`RATE_LIMITED`、`UNSUPPORTED`，不会当成空数据。
 

@@ -75,6 +75,7 @@ class OkxClient:
     PORTFOLIO_SUPPORTED_CHAIN_PATH = "/api/v6/dex/market/portfolio/supported/chain"
     PORTFOLIO_OVERVIEW_PATH = "/api/v6/dex/market/portfolio/overview"
     PORTFOLIO_RECENT_PNL_PATH = "/api/v6/dex/market/portfolio/recent-pnl"
+    PORTFOLIO_DEX_HISTORY_PATH = "/api/v6/dex/market/portfolio/dex-history"
     EVM_ADDRESS_PATTERN = re.compile(r"^0x[0-9a-fA-F]{40}$")
 
     def __init__(
@@ -354,6 +355,43 @@ class OkxClient:
         if not isinstance(rows, list):
             return []
         return [item for item in rows if isinstance(item, dict)]
+
+    def get_address_dex_history(
+        self,
+        chain_index: int | str,
+        wallet_address: str,
+        *,
+        begin: int,
+        end: int,
+        transaction_types: str = "1,2",
+        limit: int = 100,
+        cursor: str | None = None,
+    ) -> tuple[list[dict[str, Any]], str | None]:
+        """Return one reverse-chronological page of read-only DEX activity."""
+
+        params = {
+            "chainIndex": str(chain_index),
+            "walletAddress": wallet_address.lower(),
+            "begin": str(begin),
+            "end": str(end),
+            "type": transaction_types,
+            "limit": str(min(max(limit, 1), 100)),
+        }
+        if cursor:
+            params["cursor"] = cursor
+        data = self._get(
+            self.PORTFOLIO_DEX_HISTORY_PATH,
+            params,
+            expected_data_type=dict,
+        )
+        rows = data.get("transactionList")
+        next_cursor = data.get("cursor")
+        if not isinstance(rows, list):
+            rows = []
+        return (
+            [item for item in rows if isinstance(item, dict)],
+            str(next_cursor) if next_cursor not in (None, "", "0") else None,
+        )
 
 
 def _optional_string(value: Any) -> str | None:
